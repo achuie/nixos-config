@@ -111,6 +111,8 @@
       group = "llama";
       extraGroups = [ "render" "video" ];
     };
+
+    jellyfin.extraGroups = [ "render" "video" ];
   };
   users.groups.llama = { };
 
@@ -119,6 +121,19 @@
     firefox = {
       enable = true;
       policies.OfferToSaveLogins = false;
+      # policies = {
+      #   OfferToSaveLogins = false;
+      #   Preferences = {
+      #     # Temporary workaround for local red-tinted video playback.
+      #     # Keep GPU page compositing and Jellyfin hardware transcoding enabled.
+      #     # TODO: Retest playback and remove if this does not fix the tint,
+      #     # or once Firefox/Mesa hardware video decoding works correctly.
+      #     "media.hardware-video-decoding.enabled" = {
+      #       Value = false;
+      #       Status = "locked";
+      #     };
+      #   };
+      # };
     };
   };
 
@@ -143,6 +158,7 @@
       rsync
       pciutils
       smartmontools
+      libva-utils
       vulkan-tools
       radeontop
       btop
@@ -214,9 +230,52 @@
     ];
   };
 
+  # Mesa provides RadeonSI VA-API and RADV Vulkan for the RX 580.
+  hardware.graphics.enable = true;
+
   services.jellyfin = {
     enable = true;
     openFirewall = false;
+
+    hardwareAcceleration = {
+      enable = true;
+      type = "vaapi";
+      # Identify it with ls -l /dev/dri/by-path/ and verify using:
+      # sudo -u jellyfin vainfo --display drm --device /dev/dri/renderD128
+      device = "/dev/dri/renderD128";
+    };
+
+    # Back up and replace encoding.xml on service start. Dashboard encoding
+    # changes will be overwritten; Nix is the source of truth for these settings.
+    forceEncodingConfig = true;
+
+    transcoding = {
+      enableHardwareEncoding = true;
+      enableToneMapping = true;
+
+      hardwareDecodingCodecs = {
+        h264 = true;
+        hevc = true;
+        hevc10bit = true;
+        mpeg2 = true;
+        vc1 = true;
+        vp8 = false;
+        vp9 = false;
+        av1 = false;
+        hevcRExt10bit = false;
+        hevcRExt12bit = false;
+      };
+
+      hardwareEncodingCodecs = {
+        hevc = true; # RX 580 supports 8-bit HEVC encoding, not Main10 encoding.
+        av1 = false;
+      };
+
+      enableIntelLowPowerEncoding = false;
+      enableSubtitleExtraction = true;
+      threadCount = null; # Automatic.
+      throttleTranscoding = false; # Enable after playback is verified stable.
+    };
   };
 
   services.caddy = {
